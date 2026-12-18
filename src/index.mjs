@@ -354,6 +354,9 @@ function statusPayloadFromResult(result) {
   };
 }
 
+// Public, unauthenticated shape. It never carries reviewed_by: the shared
+// moderation_results table records a Cloudflare Access moderator as
+// `user:<email>`. The authenticated /api/v1/status shape keeps it.
 function publicPayloadFromResult(result) {
   if (!result.moderated) {
     return {
@@ -378,7 +381,6 @@ function publicPayloadFromResult(result) {
     scores: result.scores,
     categories: result.categories,
     moderated_at: result.moderated_at,
-    reviewed_by: result.reviewed_by,
     reviewed_at: result.reviewed_at
   };
 }
