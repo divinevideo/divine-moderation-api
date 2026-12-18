@@ -147,6 +147,51 @@ describe('divine-moderation-api', () => {
     });
   });
 
+  it('keeps the reviewer out of public /check-result but not authenticated /status', async () => {
+    // divine-moderation-service records a Cloudflare Access moderator as
+    // user:<email> in the shared moderation_results table.
+    const env = createEnv({
+      BLOSSOM_DB: createDbMock({
+        moderationResults: new Map([[SHA256, {
+          sha256: SHA256,
+          action: 'QUARANTINE',
+          provider: 'hiveai',
+          scores: JSON.stringify({ nudity: 0.2 }),
+          categories: JSON.stringify([]),
+          moderated_at: '2026-03-07T00:00:00.000Z',
+          reviewed_by: 'user:moderator@example.com',
+          reviewed_at: '2026-03-08T00:00:00.000Z'
+        }]])
+      })
+    });
+
+    const publicResponse = await worker.fetch(
+      new Request(`https://moderation-api.divine.video/check-result/${SHA256}`),
+      env
+    );
+    expect(publicResponse.status).toBe(200);
+    const publicText = await publicResponse.text();
+    expect(publicText).not.toContain('moderator@example.com');
+    const publicBody = JSON.parse(publicText);
+    expect(publicBody).not.toHaveProperty('reviewed_by');
+    expect(publicBody).toMatchObject({
+      action: 'QUARANTINE',
+      quarantined: true,
+      reviewed_at: '2026-03-08T00:00:00.000Z'
+    });
+
+    const statusResponse = await worker.fetch(
+      new Request(`https://moderation-api.divine.video/api/v1/status/${SHA256}`, {
+        headers: { 'Authorization': 'Bearer legacy-token' }
+      }),
+      env
+    );
+    expect(statusResponse.status).toBe(200);
+    await expect(statusResponse.json()).resolves.toMatchObject({
+      reviewed_by: 'user:moderator@example.com'
+    });
+  });
+
   it('uses wildcard cors on public actual responses', async () => {
     const response = await worker.fetch(
       new Request(`https://moderation-api.divine.video/check-result/${SHA256}`, {
